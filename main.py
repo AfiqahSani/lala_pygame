@@ -1,9 +1,15 @@
 import asyncio
+from array import array
+import math
 import random
 import sys
 import pygame
 
 pygame.init()
+try:
+    pygame.mixer.init(frequency=44100, size=-16, channels=2)
+except pygame.error:
+    pass
 
 # ---------------------------------------------------------------------
 # Configuration
@@ -21,6 +27,55 @@ FONT = pygame.font.SysFont("arial", 22)
 SMALL = pygame.font.SysFont("arial", 16)
 MEDIUM = pygame.font.SysFont("arial", 26, bold=True)
 BIG = pygame.font.SysFont("arial", 44, bold=True)
+
+# ---------------------------------------------------------------------
+# Fun sound effects
+# ---------------------------------------------------------------------
+SAMPLE_RATE = 44100
+MUSIC_MUTED = False
+
+
+def make_tune(notes):
+    samples = array("h")
+
+    for frequency, duration in notes:
+        sample_count = int(SAMPLE_RATE * duration)
+        fade_samples = min(120, sample_count // 4)
+
+        for i in range(sample_count):
+            envelope = 1.0
+            if i < fade_samples:
+                envelope *= i / fade_samples
+            if i > sample_count - fade_samples:
+                envelope *= (sample_count - i) / fade_samples
+
+            value = int(7000 * envelope * math.sin(2 * math.pi * frequency * i / SAMPLE_RATE))
+            samples.append(value)
+            samples.append(value)
+
+    if sys.byteorder != "little":
+        samples.byteswap()
+
+    return pygame.mixer.Sound(samples.tobytes())
+
+
+if pygame.mixer.get_init():
+    SOUNDS = {
+        "jump": make_tune([(250, 0.08), (380, 0.10)]),
+        "coin": make_tune([(880, 0.05), (1320, 0.08)]),
+        "correct": make_tune([(523, 0.07), (659, 0.07), (784, 0.11)]),
+        "incorrect": make_tune([(220, 0.10), (180, 0.14)]),
+        "checkpoint": make_tune([(440, 0.07), (554, 0.07), (659, 0.12)]),
+        "win": make_tune([(523, 0.10), (659, 0.10), (784, 0.10), (1047, 0.20)]),
+    }
+else:
+    SOUNDS = {}
+
+
+def play_sound(name):
+    if not MUSIC_MUTED and name in SOUNDS:
+        SOUNDS[name].play()
+
 
 # Palette
 SKY = (222, 232, 255)
@@ -292,8 +347,10 @@ def draw_hud(surface, score, seals, total_seals, character):
     pygame.draw.rect(surface, WHITE, (16, 14, 340, 76), border_radius=14)
     draw_text(surface, f"{character['name']}   Score: {score}", FONT, INK, (180, 40))
     draw_text(surface, f"Knowledge Crystals: {seals}/{total_seals}", SMALL, PURPLE, (180, 68))
-    pygame.draw.rect(surface, WHITE, (WIDTH - 230, 22, 205, 42), border_radius=12)
-    draw_text(surface, "QUEST ADVENTURE", SMALL, PURPLE, (WIDTH - 127, 43))
+    pygame.draw.rect(surface, WHITE, (WIDTH - 230, 14, 205, 76), border_radius=12)
+    draw_text(surface, "QUEST ADVENTURE", SMALL, PURPLE, (WIDTH - 127, 40))
+    sound_status = "OFF" if MUSIC_MUTED else "ON"
+    draw_text(surface, f"Sound: {sound_status}  (N)", SMALL, PURPLE, (WIDTH - 127, 68))
 
 
 # ---------------------------------------------------------------------
@@ -445,6 +502,7 @@ async def show_quest(quest, quest_number, total_quests):
 # Main gameplay
 # ---------------------------------------------------------------------
 async def game_loop(character_index):
+    global MUSIC_MUTED
     character = CHARACTERS[character_index]
     platforms, gates, coins = build_level()
     player = pygame.Rect(75, 420, PLAYER_W, PLAYER_H)
@@ -461,6 +519,7 @@ async def game_loop(character_index):
     paused = False
     completed = False
     game_over = False
+    win_sound_played = False
 
     # Use five of the question bank in this run; shuffle so repeat plays vary.
     quest_order = list(range(len(QUESTS)))
@@ -481,12 +540,15 @@ async def game_loop(character_index):
                     return "restart"
                 elif event.key == pygame.K_m:
                     return "menu"
+                elif event.key == pygame.K_n:
+                    MUSIC_MUTED = not MUSIC_MUTED
                 elif not paused and not completed and not game_over and event.key in (
                     pygame.K_SPACE, pygame.K_UP, pygame.K_w
                 ):
                     if on_ground:
                         velocity_y = JUMP_SPEED
                         on_ground = False
+                        play_sound("jump")
 
         keys = pygame.key.get_pressed()
 
@@ -532,6 +594,7 @@ async def game_loop(character_index):
                 if not coin["taken"] and player.colliderect(coin["rect"]):
                     coin["taken"] = True
                     score += 5
+                    play_sound("coin")
 
             # Trigger a question when Lala reaches an uncleared gate.
             if next_gate and player.right >= next_gate["x"] - 1:
@@ -540,15 +603,20 @@ async def game_loop(character_index):
                 is_correct = await show_quest(selected_quests[quest_index], quest_index + 1, len(gates))
                 paused = False
                 if is_correct:
+                    play_sound("correct")
                     next_gate["cleared"] = True
                     seals += 1
                     score += 100
                     quest_index += 1
                 else:
+                    play_sound("incorrect")
                     # Incorrect responses teach through an explanation, then let the player retry.
                     # The gate remains closed and the same question is presented again.
                     while not is_correct:
                         is_correct = await show_quest(selected_quests[quest_index], quest_index + 1, len(gates))
+                        if not is_correct:
+                            play_sound("incorrect")
+                    play_sound("correct")
                     next_gate["cleared"] = True
                     seals += 1
                     score += 100
@@ -558,6 +626,7 @@ async def game_loop(character_index):
             if player.centerx >= checkpoint_x and not checkpoint_active:
                 checkpoint_active = True
                 respawn_x = checkpoint_x + 35
+                play_sound("checkpoint")
 
             # Safety recovery: if a future level edit creates a fall, respawn
             # at the checkpoint (or the start) instead of ending the run.
@@ -594,6 +663,9 @@ async def game_loop(character_index):
                       FONT, INK, (WIDTH // 2, 360))
 
         if completed:
+            if not win_sound_played:
+                play_sound("win")
+                win_sound_played = True
             pygame.draw.rect(SCREEN, WHITE, (190, 150, 620, 300), border_radius=24)
             draw_text(SCREEN, "THE KINGDOM IS RESTORED!", BIG, PURPLE, (WIDTH // 2, 220))
             draw_text(SCREEN, "Lala brought the pages together with curiosity and courage.",
