@@ -1,3 +1,4 @@
+import asyncio
 import random
 import sys
 import pygame
@@ -115,10 +116,10 @@ QUESTS = [
     {
         "type": "MATHEMATICS",
         "story": "The final gate asks for a little geometry.",
-        "question": "A triangle has angles of 48° and 67°. What is the third angle?",
-        "choices": ["55°", "65°", "75°", "85°"],
+        "question": "A triangle has angles of 48 degrees and 67 degrees. What is the third angle?",
+        "choices": ["55 degrees", "65 degrees", "75 degrees", "85 degrees"],
         "answer": 1,
-        "explanation": "Angles in a triangle total 180°. 180° - 48° - 67° = 65°.",
+        "explanation": "Angles in a triangle total 180 degrees. 180 - 48 - 67 = 65 degrees.",
     },
     {
         "type": "ENGLISH GRAMMAR",
@@ -298,10 +299,11 @@ def draw_hud(surface, score, seals, total_seals, character):
 # ---------------------------------------------------------------------
 # Screens
 # ---------------------------------------------------------------------
-def character_select():
+async def character_select():
     selected = 0
     while True:
         CLOCK.tick(FPS)
+        await asyncio.sleep(0)
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 pygame.quit()
@@ -335,17 +337,18 @@ def character_select():
             if i == selected:
                 draw_text(SCREEN, "SELECTED", SMALL, PURPLE, (x + card_w // 2, y + 207))
 
-        draw_text(SCREEN, "A / D or ← / → to choose     ENTER to begin",
+        draw_text(SCREEN, "A / D or <- / -> to choose     ENTER to begin",
                   FONT, INK, (WIDTH // 2, 475))
         draw_text(SCREEN, "Every adventurer must solve quests to restore the Knowledge Crystals.",
                   SMALL, PURPLE, (WIDTH // 2, 520))
         pygame.display.flip()
 
 
-def intro_screen():
+async def intro_screen():
     waiting = True
     while waiting:
         CLOCK.tick(FPS)
+        await asyncio.sleep(0)
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 pygame.quit()
@@ -363,14 +366,14 @@ def intro_screen():
             "Without them, words become jumbled and the kingdom's number paths "
             "stop working.\n\nLala must travel through the kingdom, solve the "
             "challenges left by its guardians, and restore the crystals. Jump, "
-            "explore and collect coins — but the real way forward is to think!"
+            "explore and collect coins - but the real way forward is to think!"
         )
         y = draw_wrapped(SCREEN, story, FONT, INK, pygame.Rect(165, 225, 670, 170), 8)
         draw_text(SCREEN, "Press ENTER to begin your quest", MEDIUM, PURPLE, (WIDTH // 2, 435))
         pygame.display.flip()
 
 
-def show_quest(quest, quest_number, total_quests):
+async def show_quest(quest, quest_number, total_quests):
     """Question screen. Returns True for correct, False for incorrect."""
     selected = 0
     feedback = None
@@ -378,6 +381,7 @@ def show_quest(quest, quest_number, total_quests):
 
     while True:
         CLOCK.tick(FPS)
+        await asyncio.sleep(0)
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 pygame.quit()
@@ -416,7 +420,7 @@ def show_quest(quest, quest_number, total_quests):
             SCREEN.blit(SMALL.render(label, True, INK), (r.x + 15, r.y + 10))
 
         if feedback is None:
-            draw_text(SCREEN, "Press 1–4 to answer, or use ↑ / ↓ and ENTER.",
+            draw_text(SCREEN, "Press 1-4 to answer, or use UP / DOWN and ENTER.",
                       SMALL, PURPLE, (WIDTH // 2, 510))
         else:
             if feedback:
@@ -440,7 +444,7 @@ def show_quest(quest, quest_number, total_quests):
 # ---------------------------------------------------------------------
 # Main gameplay
 # ---------------------------------------------------------------------
-def game_loop(character_index):
+async def game_loop(character_index):
     character = CHARACTERS[character_index]
     platforms, gates, coins = build_level()
     player = pygame.Rect(75, 420, PLAYER_W, PLAYER_H)
@@ -465,6 +469,7 @@ def game_loop(character_index):
 
     while True:
         CLOCK.tick(FPS)
+        await asyncio.sleep(0)
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 pygame.quit()
@@ -532,7 +537,7 @@ def game_loop(character_index):
             if next_gate and player.right >= next_gate["x"] - 1:
                 player.right = next_gate["x"]
                 paused = True
-                is_correct = show_quest(selected_quests[quest_index], quest_index + 1, len(gates))
+                is_correct = await show_quest(selected_quests[quest_index], quest_index + 1, len(gates))
                 paused = False
                 if is_correct:
                     next_gate["cleared"] = True
@@ -543,7 +548,7 @@ def game_loop(character_index):
                     # Incorrect responses teach through an explanation, then let the player retry.
                     # The gate remains closed and the same question is presented again.
                     while not is_correct:
-                        is_correct = show_quest(selected_quests[quest_index], quest_index + 1, len(gates))
+                        is_correct = await show_quest(selected_quests[quest_index], quest_index + 1, len(gates))
                     next_gate["cleared"] = True
                     seals += 1
                     score += 100
@@ -600,14 +605,15 @@ def game_loop(character_index):
         pygame.display.flip()
 
 
-def main():
+async def main():
     while True:
-        selected = character_select()
-        intro_screen()
-        result = game_loop(selected)
+        selected = await character_select()
+        await intro_screen()
+        result = await game_loop(selected)
         if result == "restart":
             continue
+        await asyncio.sleep(0)
 
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())
